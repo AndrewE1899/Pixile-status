@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { adapt, present } from '../src/status.js'
+import { readFeed, view } from '../src/poll.js'
+import { route } from '../src/site.js'
+
+const now = 1700000000
+const healthy = () => ({
+  version: 1, observedAt: now, incidents: [],
+  services: [
+    { id: 'a', name: 'Service A', state: 'operational', observedAt: now - 60 },
+    { id: 'b', name: 'Service B', state: 'operational', observedAt: now - 30 }
+  ]
+})
+const show = (raw, time = now) => present(adapt(raw, 'summary', time), false, time)
+
+test('every listed service needs fresh healthy evidence', () => {
+  assert.equal(show(healthy()).state, 'operational')
+  assert.equal(show({ ...healthy(), services: [] }).state, 'unavailable')
+  assert.equal(present(adapt({ incidents: [] }, 'legacy', now), false, now).state, 'unavailable')
+  const data = healthy()
+  Object.assign(data.services[0], { state: null, observedAt: null })
+  data.services[1].observedAt = now - 121
+  const result = show(data)
+  assert.equal(result.state, 'unavailable')
+  assert.deepEqual(result.services.map(s => s.state), ['missing', 'stale'])
+})
+
+test('a partial outage leaves unrelated services operational', () => {
+  const data = healthy()
+  data.incidents.push({ name: 'Published outage', status: 'Investigating', active: true, impact: 'outage', serviceIds: ['a'] })
+  assert.deepEqual(show(data).services.map(s => s.state), ['outage', 'operational'])
+  assert.equal(show(data).state, 'outage')
+  data.incidents[0].active = false
+  assert.equal(show(data).state, 'operational')
+  data.services[1].state = 'degraded'
+  assert.equal(show(data).state, 'degraded')
+})
+
+test('maintenance is active only inside its configured interval', () => {
+  const data = healthy()
+  data.incidents.push({ name:'Public window', status:'Scheduled', active:true, impact:'maintenance',
+    serviceIds:['b'], startsAt:now + 5, endsAt:now + 15 })
+  assert.equal(show(data).upcoming.length, 1)
+  assert.equal(show(data, now + 5).state, 'maintenance')
+  assert.deepEqual(show(data, now + 5).services.map(s => s.state), ['operational', 'maintenance'])
+  assert.equal(show(data, now + 15).state, 'operational')
+  const legacy = adapt({ incidents: [{ name:'Window', status:'Scheduled', startsAt:now, endsAt:now + 15 }] }, 'legacy', now)
+  assert.equal(present(legacy, false, now).state, 'maintenance')
+})
+
+test('timeouts, rate limits, cached reports and recovery retain the source timestamp', async () => {
+  const options = { url:'https://feed.example/', mode:'summary', interval:45, maxAge:120 }
+  let time = now
+  const clock = () => time
+  const read = (previous, fetcher) => readFeed(options, previous, fetcher, clock)
+  const timeout = async () => { throw new DOMException('Timed out', 'TimeoutError') }
+  assert.equal(view(await read(null, timeout), options, time).state, 'unavailable')
+  const good = await read(null, async () => Response.json(healthy()))
+  time += 45
+  const failed = await read(good, async () => new Response(null, { status:429, headers:{ 'Retry-After':'180' } }))
+  assert.equal(failed.due, time + 180)
+  assert.equal(view(failed, options, time).state, 'stale')
+  assert.equal(view(failed, options, time).observedAt, now)
+  time += 180
+  const cached = await read(failed, async () => Response.json(healthy()))
+  assert.equal(view(cached, options, time).state, 'stale')
+  const fresh = healthy()
+  fresh.observedAt = time
+  fresh.services.forEach(s => { s.observedAt = time })
+  const recovered = await read(cached, async () => Response.json(fresh))
+  assert.equal(view(recovered, options, time).state, 'operational')
+  const regressed = await read(recovered, async () => Response.json(healthy()))
+  assert.equal(view(regressed, options, time).observedAt, time)
+  assert.equal(view(regressed, options, time).feed, 'unreachable')
+})
+
+test('invalid feeds do not become observations and private fields are dropped', async () => {
+  const raw = healthy()
+  raw.services[0].credentialHash = 'secret'
+  raw.account = { confidential:true }
+  raw.services[0].name = '<script>alert(1)</script>'
+  const result = show(raw)
+  const html = await (await route(new Request('https://status.example/'), () => result)).text()
+  assert.match(html, /&lt;script&gt;alert/)
+  assert.doesNotMatch(html, /<script>alert|secret|confidential/)
+  raw.services[0].state = 'unknown'
+  assert.throws(() => show(raw))
+})

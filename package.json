@@ -1,0 +1,11 @@
+{
+  "name": "pixile-status",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "build": "node build.js",
+    "start": "node src/node.js"
+  },
+  "engines": { "node": ">=24" }
+}

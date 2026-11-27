@@ -1,0 +1,58 @@
+import { adapt, present } from './status.js'
+
+export function config(env) {
+  const url = new URL(env.STATUS_FEED_URL || 'https://admin.pixile.co/api/v1/status')
+  const mode = env.STATUS_FEED_MODE || 'legacy'
+  const interval = Number(env.STATUS_POLL_SECONDS ?? 45)
+  const maxAge = Number(env.STATUS_MAX_AGE_SECONDS ?? 120)
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      !['legacy', 'summary'].includes(mode) || !Number.isInteger(interval) || interval < 30 || interval > 60 ||
+      !Number.isInteger(maxAge) || maxAge < interval || maxAge > 600) throw new Error('Invalid status configuration')
+  return { url: url.href, mode, interval, maxAge }
+}
+
+function retryAfter(value, now) {
+  if (!value) return 0
+  return /^\d+$/.test(value) ? Number(value) : Math.max(0, Math.ceil(Date.parse(value) / 1000 - now)) || 0
+}
+
+export async function readFeed(options, previous, fetcher = fetch, now = () => Math.floor(Date.now() / 1000)) {
+  let retry = 0
+  try {
+    const response = await fetcher(options.url, {
+      method: 'GET', headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      redirect: 'error', signal: AbortSignal.timeout(8000)
+    })
+    retry = retryAfter(response.headers.get('Retry-After'), now())
+    if (!response.ok || !/^application\/json\b/i.test(response.headers.get('Content-Type') ?? '')) {
+      await response.body?.cancel()
+      throw new Error('Public feed unavailable')
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8', { fatal: true })
+    let content = ''
+    let bytes = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > 524288) {
+        await reader.cancel()
+        throw new Error('Public feed too large')
+      }
+      content += decoder.decode(value, { stream: true })
+    }
+    content += decoder.decode()
+    const snapshot = adapt(JSON.parse(content), options.mode, now())
+    if (snapshot.observedAt !== null && snapshot.observedAt < (previous?.snapshot?.observedAt ?? 0)) throw new Error('Observation regressed')
+    return { snapshot: { ...snapshot, retrievedAt: now() }, failures: 0, due: now() + Math.max(options.interval, retry) }
+  } catch {
+    const failures = (previous?.failures ?? 0) + 1
+    return { snapshot: previous?.snapshot ?? null, failures,
+      due: now() + Math.max(retry, Math.min(900, options.interval * 2 ** Math.min(failures, 5))) }
+  }
+}
+
+export function view(cache, options, now = Math.floor(Date.now() / 1000)) {
+  return present(cache?.snapshot, !cache || cache.failures > 0 || now > cache.due + 15, now, options.maxAge)
+}

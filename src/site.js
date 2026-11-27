@@ -51,12 +51,12 @@ export function content(status) {
   </main>`
 }
 
-const mark = '<span class="mark" aria-hidden="true"></span>'
+const logo = '<span class="pixile-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="pixile-wordmark">pixile<span aria-hidden="true">.</span></span>'
 function page(status) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Public service status, incidents, and maintenance for the Pixile ecosystem.">
   <title>Pixile Status</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head><body>
-  <header><div class="wrap"><a class="brand" href="/">${mark} Pixile <span>Status</span></a>
+  <header><div class="wrap"><a class="brand" href="/">${logo}<span class="brand-product">Status</span></a>
   <button id="theme" type="button" hidden>Theme <span id="theme-name"></span></button></div></header>
   <div class="wrap">${content(status)}<p id="refresh-notice" role="status" hidden></p>
   <footer><span>Pixile Status</span><span>Source · Pixile Control</span></footer></div></body></html>`
@@ -69,8 +69,8 @@ const css = `*{box-sizing:border-box}
 :root[data-theme=light]{color-scheme:light}
 body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.55 Inter,system-ui,sans-serif}a{color:inherit}button{font:inherit}
 .wrap{max-width:880px;padding-inline:24px;margin:auto}header{background:var(--panel);border-bottom:1px solid var(--line)}header .wrap{display:flex;align-items:center;justify-content:space-between;min-height:72px;gap:12px}
-.brand{display:flex;align-items:center;gap:7px;text-decoration:none;font-size:1.22rem;font-weight:750;white-space:nowrap}.brand span:last-child{color:var(--muted);font-weight:550}
-.mark{width:23px;height:25px;margin-right:6px;background:#ff705a;clip-path:polygon(0 0,72% 0,72% 13%,90% 13%,90% 28%,100% 28%,100% 48%,87% 48%,87% 62%,70% 62%,70% 72%,32% 72%,32% 100%,0 100%,0 47%,58% 47%,58% 31%,0 31%)}
+.brand{display:flex;align-items:center;gap:7px;text-decoration:none;font-size:1.22rem;font-weight:750;white-space:nowrap}.brand-product{color:var(--muted);font-weight:550}
+.pixile-mark{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:8%;width:26px;height:26px;flex:none;margin-right:3px}.pixile-mark i{background:#3154d4;border-radius:23%}.pixile-mark i:nth-child(3){background:#9daee8}.pixile-mark i:nth-child(6){grid-column:1;grid-row:3}.pixile-wordmark{font:800 1.42rem/1 Arial,sans-serif;letter-spacing:-.065em}.pixile-wordmark span{color:#3154d4}.pixile-wordmark{color:light-dark(#162443,#f2f5ff)}
 button{color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;font-size:.875rem}button span{color:var(--muted);margin-left:4px}
 main{padding-top:48px}.hero{display:flex;gap:20px;background:var(--hero);border:1px solid var(--line);border-inline-start:4px solid var(--signal);border-radius:13px;padding:30px}
 .hero-icon{display:grid;place-items:center;flex:none;width:42px;height:42px;border:1px solid currentColor;border-radius:50%;color:var(--signal);font-weight:700;font-size:1.5rem}.eyebrow{font-weight:700;color:var(--signal);font-size:.875rem;letter-spacing:.11em}

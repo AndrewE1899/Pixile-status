@@ -29,31 +29,17 @@ export function content(status) {
     : stale ? 'The latest source report has expired.'
     : state === 'unavailable' ? (services.length ? 'One or more services are awaiting a recent check.' : 'Pixile Control has not published service health in this feed.')
     : state === 'operational' ? 'All listed services have a recent healthy observation.' : 'Check the affected services and notices below.'
-  const details = row => {
-    const notes = []
-    if (row.observation === 'stale') notes.push(row.ok === true ? 'Last check succeeded' : row.ok === false ? 'Last check failed' : 'Last check expired')
-    if (row.observation === 'missing') notes.push('No check yet')
-    if (row.latencyMs !== undefined) notes.push(row.latencyMs + ' ms response time')
-    if (row.uptime !== undefined) {
-      const window = row.windowSeconds % 86400 === 0 ? row.windowSeconds / 86400 + ' days' : row.windowSeconds + ' seconds'
-      notes.push(Number(row.uptime.toFixed(2)) + '% observed uptime · ' + row.checks + ' checks / ' + window)
-    }
-    return notes.length ? '<div class="meta">' + notes.join(' · ') + '</div>' : ''
-  }
   const unavailable = feed === 'unreachable' && !stale
   const empty = description => unavailable ? 'Waiting for the public status feed.' : stale ? 'None in the last available report.' : description
   return `<main id="status-content" aria-label="System status">
-    <section class="hero" data-state="${state}" aria-labelledby="status-heading">
-      <span class="hero-icon" aria-hidden="true">${state === 'operational' ? '✓' : state === 'unavailable' || state === 'stale' ? '·' : '!'}</span>
+    <section class="hero" data-state="${state}" data-has-report="${Boolean(observedAt || retrievedAt)}" aria-labelledby="status-heading">
+      <span class="hero-icon" aria-hidden="true">${state === 'operational' ? '<svg viewBox="0 0 20 20" width="20" height="20" fill="none"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' : state === 'unavailable' || state === 'stale' ? '·' : '!'}</span>
       <div><div class="eyebrow">ECOSYSTEM STATUS</div><h1 id="status-heading">${titles[state]}</h1>
         <p>${reason}</p>
-        <div class="verification">${observedAt ? 'Latest service check ' + date(observedAt) : retrievedAt
-          ? 'Last verified update unavailable · Feed retrieved ' + date(retrievedAt) : 'Awaiting the first verified update'}</div></div>
+      </div>
     </section>
     <section aria-labelledby="services-heading"><h2 id="services-heading">Services</h2><div class="panel">${services.length
       ? '<ul>' + services.map(row => '<li><div><strong>' + esc(row.name) + '</strong>' +
-        (row.observedAt ? '<div class="meta">Checked ' + date(row.observedAt) + '</div>' : '') +
-        details(row) +
         '</div>' + badge(row.state) + '</li>').join('') + '</ul>'
       : '<p class="empty">' + empty('No public service observations are available.') + '</p>'}</div></section>
     <section aria-labelledby="incidents-heading"><h2 id="incidents-heading">Active incidents</h2><div class="panel">${records(active, empty('No active incidents published.'))}</div></section>
@@ -83,8 +69,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.55 Inter,system-
 .pixile-mark{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:8%;width:26px;height:26px;flex:none;margin-right:3px}.pixile-mark i{background:#3154d4;border-radius:23%}.pixile-mark i:nth-child(3){background:#9daee8}.pixile-mark i:nth-child(6){grid-column:1;grid-row:3}.pixile-wordmark{font:800 1.42rem/1 Arial,sans-serif;letter-spacing:-.065em}.pixile-wordmark span{color:#3154d4}.pixile-wordmark{color:light-dark(#162443,#f2f5ff)}
 button{color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;font-size:.875rem}button span{color:var(--muted);margin-left:4px}
 main{padding-top:48px}.hero{display:flex;gap:20px;background:var(--hero);border:1px solid var(--line);border-inline-start:4px solid var(--signal);border-radius:13px;padding:30px}
-.hero-icon{display:grid;place-items:center;flex:none;width:42px;height:42px;border:1px solid currentColor;border-radius:50%;color:var(--signal);font-weight:700;font-size:1.5rem}.eyebrow{font-weight:700;color:var(--signal);font-size:.875rem;letter-spacing:.11em}
-h1{margin:3px 0 5px;font-size:clamp(1.8rem,5vw,2.5rem);line-height:1.14;letter-spacing:-.045em}p{margin:0}.verification{margin-top:14px;font-size:.875rem;color:var(--muted)}
+.hero-icon{display:grid;place-items:center;flex:none;width:42px;height:42px;border:1px solid currentColor;border-radius:50%;color:var(--signal);font-weight:700;font-size:1.5rem;line-height:1}.eyebrow{font-weight:700;color:var(--signal);font-size:.875rem;letter-spacing:.11em}
+h1{margin:3px 0 5px;font-size:clamp(1.8rem,5vw,2.5rem);line-height:1.14;letter-spacing:-.045em}p{margin:0}
 section+section{margin-top:27px}h2{margin:0 0 8px;font-size:1.125rem}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
 ul{margin:0;padding:0;list-style:none}li{display:flex;align-items:center;justify-content:space-between;gap:10px;overflow-wrap:anywhere}li+li{border-top:1px solid var(--line)}
 li,.empty{padding:14px 17px}.empty,.meta,.record-status,footer,#refresh-notice{color:var(--muted)}.meta,.record-status{font-size:.875rem}
@@ -94,7 +80,7 @@ li,.empty{padding:14px 17px}.empty,.meta,.record-status,footer,#refresh-notice{c
 [data-state=issues],[data-state=degraded],[data-state=incident]{--signal:light-dark(#80570c,#f3c571);--hero:light-dark(#fff6dc,#342e20)}
 [data-state=maintenance]{--signal:light-dark(#305e9d,#a4c8ff);--hero:light-dark(#edf4ff,#252e41)}
 footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:32px;border-top:1px solid var(--line);padding:15px 0 26px;font-size:.875rem}#refresh-notice{margin-top:12px}
-@media(max-width:520px){.wrap{padding-inline:16px}main{padding-top:25px}.hero{padding:18px 14px;gap:12px}.hero-icon{width:32px;height:32px}.brand{font-size:1.1rem}li{align-items:flex-start}.verification{margin-top:10px}}
+@media(max-width:520px){.wrap{padding-inline:16px}main{padding-top:25px}.hero{padding:18px 14px;gap:12px}.hero-icon{width:32px;height:32px}.brand{font-size:1.1rem}li{align-items:flex-start}}
 `
 
 const script = `
@@ -132,7 +118,7 @@ async function refresh() {
   } catch {
     const hero = document.querySelector('.hero')
     const heading = document.querySelector('#status-heading')
-    if (!['Awaiting the first verified update'].includes(hero.querySelector('.verification').textContent)) {
+    if (hero.dataset.hasReport === 'true') {
       hero.dataset.state = 'stale'
       hero.querySelector('.hero-icon').textContent = '·'
       heading.textContent = 'Status data is stale'
@@ -172,6 +158,9 @@ export async function route(request, state) {
   if (!['/', '/status-fragment', '/api/status'].includes(path)) return send('Page unavailable', 'text/plain', 404)
   let data
   try { data = await state() } catch { data = present(null, true, 0) }
-  if (path === '/api/status') return send(JSON.stringify(data), 'application/json; charset=utf-8')
+  if (path === '/api/status') {
+    const { state, feed, stale, services, active, upcoming } = data
+    return send(JSON.stringify({ state, feed, stale, services: services.map(({ name, state }) => ({ name, state })), active, upcoming }), 'application/json; charset=utf-8')
+  }
   return send(path === '/' ? page(data) : content(data), 'text/html; charset=utf-8')
 }

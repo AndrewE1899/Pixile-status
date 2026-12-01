@@ -14,20 +14,14 @@ export function adapt(raw, mode, now) {
     throw new Error('Invalid public feed')
   }
   const ids = new Set()
-  const services = hasRoster ? raw.services.map(({ id, name, ok, observedAt, latencyMs, uptime, windowSeconds, checks }) => {
+  const services = hasRoster ? raw.services.map(({ id, name, ok, observedAt }) => {
     if (!key(id) || ids.has(id) || !label(name) ||
         !((ok === null && observedAt === null) ||
           (typeof ok === 'boolean' && timestamp(observedAt) && observedAt <= now))) {
       throw new Error('Invalid service observation')
     }
     ids.add(id)
-    const metrics = {}
-    if (typeof latencyMs === 'number' && Number.isFinite(latencyMs) && latencyMs >= 0) metrics.latencyMs = latencyMs
-    if (typeof uptime === 'number' && uptime >= 0 && uptime <= 100 &&
-        Number.isSafeInteger(windowSeconds) && windowSeconds > 0 && Number.isSafeInteger(checks) && checks > 0) {
-      Object.assign(metrics, { uptime, windowSeconds, checks })
-    }
-    return { id, name, ok, state: ok === null ? null : ok ? 'operational' : 'issues', observedAt, metrics }
+    return { id, name, ok, state: ok === null ? null : ok ? 'operational' : 'issues', observedAt }
   }) : summary ? raw.services.map(service => {
     const { id, name, state, observedAt } = service
     if (!key(id) || ids.has(id) || !label(name) ||
@@ -78,13 +72,13 @@ export function present(snapshot, failed, now, maxAge = 120) {
     : record.active ?? !['resolved', 'closed', 'completed'].includes(record.status.toLowerCase()))
   const upcoming = incidents.filter(record => scheduled(record) && record.startsAt > now)
     .sort((a, b) => a.startsAt - b.startsAt)
-  const rows = services.map(({ id, name, state, observedAt: sample, ok, metrics }) => {
+  const rows = services.map(({ id, name, state, observedAt: sample, ok }) => {
     const evidence = !sample ? 'missing' : now - sample > maxAge ? 'stale' : state
     const applicable = active.filter(record => record.serviceIds === null || record.serviceIds.includes(id))
     const override = strongest([...applicable.map(record => record.impact), evidence])
     const maintenance = control && applicable.some(scheduled)
     return { name, state: maintenance ? 'maintenance' : override ?? evidence,
-      observation: evidence, observedAt: sample, ...(control ? { ok, ...metrics } : {}) }
+      observation: evidence, observedAt: sample, ...(control ? { ok } : {}) }
   })
   const applicableActive = control ? active.filter(record =>
     record.serviceIds === null ? rows.length > 0 : record.serviceIds.length > 0) : active

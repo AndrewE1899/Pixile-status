@@ -16,7 +16,7 @@ function retryAfter(value, now) {
   return /^\d+$/.test(value) ? Number(value) : Math.max(0, Math.ceil(Date.parse(value) / 1000 - now)) || 0
 }
 
-export async function readFeed(options, previous, fetcher = fetch, now = () => Math.floor(Date.now() / 1000)) {
+export async function readFeed(options, previous, fetcher = (...args) => globalThis.fetch(...args), now = () => Math.floor(Date.now() / 1000)) {
   let retry = 0
   let failure = "connection"
   const controller = new AbortController()
@@ -24,7 +24,7 @@ export async function readFeed(options, previous, fetcher = fetch, now = () => M
   try {
     const response = await fetcher(options.url, {
       method: 'GET', headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-      redirect: 'error', signal: controller.signal
+      redirect: 'manual', signal: controller.signal
     })
     failure = response.ok ? 'format' : 'http-' + response.status
     retry = retryAfter(response.headers.get('Retry-After'), now())
@@ -50,7 +50,15 @@ export async function readFeed(options, previous, fetcher = fetch, now = () => M
     const snapshot = adapt(JSON.parse(content), options.mode, now())
     if (snapshot.summary && snapshot.observedAt < (previous?.snapshot?.observedAt ?? 0)) throw new Error('Observation regressed')
     return { snapshot: { ...snapshot, retrievedAt: now() }, failures: 0, due: now() + Math.max(options.interval, retry) }
-  } catch {
+  } catch (error) {
+    if (failure === 'connection') {
+      const message = String(error?.message || '')
+      if (controller.signal.aborted) failure = 'timeout'
+      else if (/illegal invocation|incorrect this/i.test(message)) failure = 'fetch-context'
+      else if (/dns|resolve/i.test(message)) failure = 'dns'
+      else if (/certificate|tls/i.test(message)) failure = 'tls'
+      else if (/loop|same.zone/i.test(message)) failure = 'routing'
+    }
     const failures = (previous?.failures ?? 0) + 1
     return { snapshot: previous?.snapshot ?? null, failure, failures,
       due: now() + Math.max(retry, Math.min(900, options.interval * 2 ** Math.min(failures, 5))) }

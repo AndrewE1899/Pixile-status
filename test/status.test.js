@@ -121,3 +121,18 @@ test('Control checks use a 15-minute freshness window and scoped maintenance', a
   assert.equal(view(recovered, options, now+60).state, 'operational')
   assert.equal(present(adapt({incidents:[]},'control',now),false,now,900).state,'unavailable')
 })
+
+test('Published maintenance flows from announcement to banner and history with no duplicate incident',async()=>{
+ const event={id:'window',name:'Storage upgrade',phase:'Upcoming',description:'Rolling update',impact:'Read-only access',startsAt:now+10,endsAt:now+90,serviceIds:['studio']}
+ const payload={services:[{name:'Studio',id:'studio',ok:true,observedAt:now}],maintenance:[event],incidents:[{...event,status:'Scheduled'}]}
+ const snapshot=adapt(payload,'control',now)
+ const html=async at=>(await route(new Request('https://status.example/'),()=>present(snapshot,false,at,900))).text()
+ const upcoming=await html(now)
+ assert.match(upcoming,/Rolling update/);assert.match(upcoming,/Read-only access/);assert.match(upcoming,/datetime=/)
+ const active=present(snapshot,false,now+10,900);assert.equal(active.active.length,1);assert.equal(active.services[0].state,'maintenance')
+ assert.match(await html(now+10),/aria-label="Active maintenance"/)
+ assert.equal(present(snapshot,false,now+90,900).history[0].name,'Storage upgrade')
+ assert.doesNotMatch(await html(now+90),/aria-label="Active maintenance"/)
+ event.phase='Canceled';const canceled=present(adapt(payload,'control',now),false,now+10)
+ assert.equal(canceled.active.length+canceled.upcoming.length+canceled.history.length,0)
+})

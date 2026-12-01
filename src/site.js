@@ -18,13 +18,15 @@ const badge = state => '<span class="badge" data-state="' + state + '"><i></i>' 
 function records(items, empty, maintenance = false) {
   if (!items.length) return '<p class="empty">' + empty + '</p>'
   return '<ul>' + items.map(item => '<li><div><strong>' + esc(item.name) + '</strong>' +
+    (item.affected ? '<div class="meta">'+esc(item.affected)+'</div>' : '') +
+    (item.description ? '<p>'+esc(item.description)+'</p>' : '') + (item.expectedImpact ? '<p>Expected impact: '+esc(item.expectedImpact)+'</p>' : '') +
     (item.startsAt ? '<div class="meta">' + date(item.startsAt) + (item.endsAt ? ' to ' + date(item.endsAt) : '') + '</div>' : '') +
     '</div><span class="record-status">' + esc(maintenance ? item.status : item.status === 'Scheduled' ? 'Under maintenance' : item.status) +
     '</span></li>').join('') + '</ul>'
 }
 
 export function content(status) {
-  const { state, observedAt, retrievedAt, feed, stale, services, active, upcoming } = status
+  const { state, observedAt, retrievedAt, feed, stale, services, active, upcoming, history=[] } = status
   const reason = feed === 'unreachable' ? (stale ? 'Updates are delayed. Showing the last available readings.' : 'The status feed is unreachable.')
     : stale ? 'The latest source report has expired.'
     : state === 'unavailable' ? (services.length ? 'One or more services are awaiting a recent check.' : 'Pixile Control has not published service health in this feed.')
@@ -38,12 +40,14 @@ export function content(status) {
         <p>${reason}</p>
       </div>
     </section>
+    ${active.some(x=>x.status==='Scheduled')?'<section class="panel" aria-label="Active maintenance"><h2>Maintenance in progress</h2>'+records(active.filter(x=>x.status==='Scheduled'),'')+'</section>':''}
     <section aria-labelledby="services-heading"><h2 id="services-heading">Services</h2><div class="panel">${services.length
       ? '<ul>' + services.map(row => '<li><div><strong>' + esc(row.name) + '</strong>' +
         '</div>' + badge(row.state) + '</li>').join('') + '</ul>'
       : '<p class="empty">' + empty('No public service observations are available.') + '</p>'}</div></section>
-    <section aria-labelledby="incidents-heading"><h2 id="incidents-heading">Active incidents</h2><div class="panel">${records(active, empty('No active incidents published.'))}</div></section>
+    <section aria-labelledby="incidents-heading"><h2 id="incidents-heading">Active incidents</h2><div class="panel">${records(active.filter(x=>x.status!=='Scheduled'), empty('No active incidents published.'))}</div></section>
     <section aria-labelledby="maintenance-heading"><h2 id="maintenance-heading">Scheduled maintenance</h2><div class="panel">${records(upcoming, empty('No upcoming maintenance published.'), true)}</div></section>
+    <section><h2>Maintenance history</h2><div class="panel">${records(history,empty('No completed maintenance published.'),true)}</div></section>
   </main>`
 }
 
@@ -103,6 +107,10 @@ theme.addEventListener('click', () => {
   try { localStorage.setItem('pixile-theme', preference) } catch {}
   applyTheme()
 })
+function localTimes(){
+ document.querySelectorAll('time[datetime]').forEach(el=>{el.textContent=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'long'}).format(new Date(el.dateTime))})
+}
+localTimes()
 const notice = document.querySelector('#refresh-notice')
 let delay = 60000
 async function refresh() {
@@ -113,6 +121,7 @@ async function refresh() {
     const next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('#status-content')
     if (!next) throw new Error()
     current.replaceWith(next)
+    localTimes()
     notice.hidden = true
     delay = 60000
   } catch {
@@ -160,7 +169,7 @@ export async function route(request, state) {
   try { data = await state() } catch { data = present(null, true, 0) }
   if (path === '/api/status') {
     const { state, feed, stale, services, active, upcoming } = data
-    return send(JSON.stringify({ state, feed, stale, services: services.map(({ name, state }) => ({ name, state })), active, upcoming }), 'application/json; charset=utf-8')
+    return send(JSON.stringify({ state, feed, stale, services: services.map(({ name, state }) => ({ name, state })), active, upcoming, history:data.history??[] }), 'application/json; charset=utf-8')
   }
   return send(path === '/' ? page(data) : content(data), 'text/html; charset=utf-8')
 }

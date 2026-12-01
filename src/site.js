@@ -3,17 +3,17 @@ import { present } from './status.js'
 const titles = {
   unavailable: 'Status unavailable', stale: 'Status data is stale', operational: 'All systems operational',
   outage: 'Service outage reported', degraded: 'Degraded performance', maintenance: 'Maintenance in progress',
-  incident: 'Active incident reported', missing: 'Awaiting heartbeat'
+  incident: 'Active incident reported', issues: 'Services experiencing issues'
 }
 
 const esc = value => String(value).replace(/[&<>"']/g, character =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character])
 const date = value => {
   const iso = new Date(value * 1000).toISOString()
-  return '<time datetime="' + iso + '">' + iso.slice(0, 16).replace('T', ' · ') + ' UTC</time>'
+  return '<time datetime="' + iso + '">' + iso.slice(0, 19).replace('T', ' · ') + ' UTC</time>'
 }
 const badge = state => '<span class="badge" data-state="' + state + '"><i></i>' +
-  ({ operational:'Operational', outage:'Outage', degraded:'Degraded', maintenance:'Under maintenance', stale:'Stale heartbeat', missing:'Awaiting heartbeat' })[state] + '</span>'
+  ({ operational:'Operational', outage:'Outage', degraded:'Degraded', maintenance:'Under maintenance', issues:'Experiencing issues', stale:'Unknown', missing:'Unknown' })[state] + '</span>'
 
 function records(items, empty, maintenance = false) {
   if (!items.length) return '<p class="empty">' + empty + '</p>'
@@ -25,10 +25,21 @@ function records(items, empty, maintenance = false) {
 
 export function content(status) {
   const { state, observedAt, retrievedAt, feed, stale, services, active, upcoming } = status
-  const reason = feed === 'unreachable' ? (stale ? 'The status feed is unreachable. Showing the last available report.' : 'The status feed is unreachable.')
+  const reason = feed === 'unreachable' ? (stale ? 'Updates are delayed. Showing the last available readings.' : 'The status feed is unreachable.')
     : stale ? 'The latest source report has expired.'
-    : state === 'unavailable' ? (services.length ? 'One or more services are awaiting a fresh heartbeat.' : 'Pixile Control has not published service health in this feed.')
+    : state === 'unavailable' ? (services.length ? 'One or more services are awaiting a recent check.' : 'Pixile Control has not published service health in this feed.')
     : state === 'operational' ? 'All listed services have a recent healthy observation.' : 'Check the affected services and notices below.'
+  const details = row => {
+    const notes = []
+    if (row.observation === 'stale') notes.push(row.ok === true ? 'Last check succeeded' : row.ok === false ? 'Last check failed' : 'Last check expired')
+    if (row.observation === 'missing') notes.push('No check yet')
+    if (row.latencyMs !== undefined) notes.push(row.latencyMs + ' ms response time')
+    if (row.uptime !== undefined) {
+      const window = row.windowSeconds % 86400 === 0 ? row.windowSeconds / 86400 + ' days' : row.windowSeconds + ' seconds'
+      notes.push(Number(row.uptime.toFixed(2)) + '% observed uptime · ' + row.checks + ' checks / ' + window)
+    }
+    return notes.length ? '<div class="meta">' + notes.join(' · ') + '</div>' : ''
+  }
   const unavailable = feed === 'unreachable' && !stale
   const empty = description => unavailable ? 'Waiting for the public status feed.' : stale ? 'None in the last available report.' : description
   return `<main id="status-content" aria-label="System status">
@@ -36,14 +47,13 @@ export function content(status) {
       <span class="hero-icon" aria-hidden="true">${state === 'operational' ? '✓' : state === 'unavailable' || state === 'stale' ? '·' : '!'}</span>
       <div><div class="eyebrow">ECOSYSTEM STATUS</div><h1 id="status-heading">${titles[state]}</h1>
         <p>${reason}</p>
-        <div class="verification">${observedAt ? 'Last verified update ' + date(observedAt) : retrievedAt
+        <div class="verification">${observedAt ? 'Latest service check ' + date(observedAt) : retrievedAt
           ? 'Last verified update unavailable · Feed retrieved ' + date(retrievedAt) : 'Awaiting the first verified update'}</div></div>
     </section>
     <section aria-labelledby="services-heading"><h2 id="services-heading">Services</h2><div class="panel">${services.length
       ? '<ul>' + services.map(row => '<li><div><strong>' + esc(row.name) + '</strong>' +
-        (row.observedAt ? '<div class="meta">Observed ' + date(row.observedAt) + '</div>' : '') +
-        (row.state !== row.observation && ['stale','missing'].includes(row.observation)
-          ? '<div class="meta">' + (row.observation === 'stale' ? 'Stale heartbeat' : 'Awaiting heartbeat') + '</div>' : '') +
+        (row.observedAt ? '<div class="meta">Checked ' + date(row.observedAt) + '</div>' : '') +
+        details(row) +
         '</div>' + badge(row.state) + '</li>').join('') + '</ul>'
       : '<p class="empty">' + empty('No public service observations are available.') + '</p>'}</div></section>
     <section aria-labelledby="incidents-heading"><h2 id="incidents-heading">Active incidents</h2><div class="panel">${records(active, empty('No active incidents published.'))}</div></section>
@@ -81,7 +91,7 @@ li,.empty{padding:14px 17px}.empty,.meta,.record-status,footer,#refresh-notice{c
 .badge{font-size:.875rem;font-weight:650;white-space:nowrap;color:var(--signal);display:inline-flex;gap:7px;align-items:center}.badge i{width:7px;height:7px;border-radius:50%;background:currentColor}
 [data-state=operational]{--signal:light-dark(#176347,#77d8ac);--hero:light-dark(#edf8f2,#1d342d)}
 [data-state=outage]{--signal:light-dark(#ac2a36,#ff9ca6);--hero:light-dark(#fff0f0,#39252b)}
-[data-state=degraded],[data-state=incident]{--signal:light-dark(#80570c,#f3c571);--hero:light-dark(#fff6dc,#342e20)}
+[data-state=issues],[data-state=degraded],[data-state=incident]{--signal:light-dark(#80570c,#f3c571);--hero:light-dark(#fff6dc,#342e20)}
 [data-state=maintenance]{--signal:light-dark(#305e9d,#a4c8ff);--hero:light-dark(#edf4ff,#252e41)}
 footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:32px;border-top:1px solid var(--line);padding:15px 0 26px;font-size:.875rem}#refresh-notice{margin-top:12px}
 @media(max-width:520px){.wrap{padding-inline:16px}main{padding-top:25px}.hero{padding:18px 14px;gap:12px}.hero-icon{width:32px;height:32px}.brand{font-size:1.1rem}li{align-items:flex-start}.verification{margin-top:10px}}
@@ -108,7 +118,7 @@ theme.addEventListener('click', () => {
   applyTheme()
 })
 const notice = document.querySelector('#refresh-notice')
-let delay = 45000
+let delay = 60000
 async function refresh() {
   try {
     const response = await fetch('/status-fragment', { cache: 'no-store', signal: AbortSignal.timeout(12000) })
@@ -118,7 +128,7 @@ async function refresh() {
     if (!next) throw new Error()
     current.replaceWith(next)
     notice.hidden = true
-    delay = 45000
+    delay = 60000
   } catch {
     const hero = document.querySelector('.hero')
     const heading = document.querySelector('#status-heading')
@@ -126,7 +136,7 @@ async function refresh() {
       hero.dataset.state = 'stale'
       hero.querySelector('.hero-icon').textContent = '·'
       heading.textContent = 'Status data is stale'
-      hero.querySelector('p').textContent = 'The page could not refresh. Showing the last available report.'
+      hero.querySelector('p').textContent = 'Updates are delayed. Showing the last available readings.'
     } else {
       hero.dataset.state = 'unavailable'
       hero.querySelector('.hero-icon').textContent = '·'

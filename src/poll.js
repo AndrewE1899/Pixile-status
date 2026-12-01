@@ -2,12 +2,12 @@ import { adapt, present } from './status.js'
 
 export function config(env) {
   const url = new URL(env.STATUS_FEED_URL || 'https://admin.pixile.co/api/v1/status')
-  const mode = env.STATUS_FEED_MODE || 'legacy'
-  const interval = Number(env.STATUS_POLL_SECONDS ?? 45)
-  const maxAge = Number(env.STATUS_MAX_AGE_SECONDS ?? 120)
+  const mode = env.STATUS_FEED_MODE || 'control'
+  const interval = Number(env.STATUS_POLL_SECONDS ?? 60)
+  const maxAge = Number(env.STATUS_MAX_AGE_SECONDS ?? (mode === 'control' ? 900 : 120))
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-      !['legacy', 'summary'].includes(mode) || !Number.isInteger(interval) || interval < 30 || interval > 60 ||
-      !Number.isInteger(maxAge) || maxAge < interval || maxAge > 600) throw new Error('Invalid status configuration')
+      !['legacy', 'summary', 'control'].includes(mode) || !Number.isInteger(interval) || interval < 30 || interval > 60 ||
+      !Number.isInteger(maxAge) || maxAge < interval || maxAge > 3600) throw new Error('Invalid status configuration')
   return { url: url.href, mode, interval, maxAge }
 }
 
@@ -44,7 +44,7 @@ export async function readFeed(options, previous, fetcher = fetch, now = () => M
     }
     content += decoder.decode()
     const snapshot = adapt(JSON.parse(content), options.mode, now())
-    if (snapshot.observedAt !== null && snapshot.observedAt < (previous?.snapshot?.observedAt ?? 0)) throw new Error('Observation regressed')
+    if (snapshot.summary && snapshot.observedAt < (previous?.snapshot?.observedAt ?? 0)) throw new Error('Observation regressed')
     return { snapshot: { ...snapshot, retrievedAt: now() }, failures: 0, due: now() + Math.max(options.interval, retry) }
   } catch {
     const failures = (previous?.failures ?? 0) + 1

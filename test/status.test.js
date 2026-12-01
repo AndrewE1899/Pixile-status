@@ -87,3 +87,34 @@ test('invalid feeds do not become observations and private fields are dropped', 
   raw.services[0].state = 'unknown'
   assert.throws(() => show(raw))
 })
+
+test('Control checks use a 15-minute freshness window and scoped maintenance', async () => {
+  const options = { url:'https://feed.example/', mode:'control', interval:60, maxAge:900 }
+  const data = { services:[
+    { id:'a', name:'Service A', ok:true, observedAt:now-900, latencyMs:42, uptime:75, checks:4, windowSeconds:604800 },
+    { id:'b', name:'Service B', ok:false, observedAt:now-50 },
+    { id:'c', name:'Service C', ok:null, observedAt:null }
+  ], incidents:[
+    { name:'Window', status:'Scheduled', startsAt:now, endsAt:now+60, serviceIds:['b'] },
+    { name:'Other incident', status:'Investigating', serviceIds:[] }
+  ] }
+  const good = await readFeed(options, null, async () => Response.json(data), () => now)
+  const current = view(good, options, now)
+  assert.deepEqual(current.services.map(s => s.state), ['operational','maintenance','missing'])
+  assert.equal(current.state, 'maintenance')
+  assert.equal(current.observedAt, now - 50)
+  const html = await (await route(new Request('https://status.example/'), () => current)).text()
+  assert.match(html, /42 ms response time.*75% observed uptime · 4 checks \/ 7 days/)
+  assert.match(html, /Unknown/)
+  const blocked = await readFeed(options, good, async () => new Response(null,{status:503}), () => now+60)
+  const delayed = view(blocked, options, now+60)
+  assert.equal(delayed.state, 'stale')
+  assert.deepEqual(delayed.services.map(s => s.state), ['stale','issues','missing'])
+  assert.equal(delayed.services[0].observedAt, now-900)
+  assert.equal(delayed.services[1].ok, false)
+  data.services = [{ ...data.services[0], observedAt:now+60 }]
+  data.incidents = [data.incidents[1]]
+  const recovered = await readFeed(options, blocked, async () => Response.json(data), () => now+60)
+  assert.equal(view(recovered, options, now+60).state, 'operational')
+  assert.equal(present(adapt({incidents:[]},'control',now),false,now,900).state,'unavailable')
+})

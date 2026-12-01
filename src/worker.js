@@ -21,6 +21,7 @@ async function state(env) {
     return view(current?.value ? JSON.parse(current.value) : null, options, now)
   }
   const cache = await readFeed(options, claimed.value ? JSON.parse(claimed.value) : null)
+  if (cache.failure) console.warn('Control status feed refresh failed', cache.failure)
   await db.prepare('UPDATE status_cache SET value = ?, due = ?, lease = 0 WHERE id = ? AND lease = ?')
     .bind(JSON.stringify(cache), cache.due, id, lease).run()
   return view(cache, options)
